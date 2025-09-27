@@ -1,0 +1,110 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: event-fusion-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: event-fusion-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: event_fusion
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  event-fusion-service:
+    build: ./services/event-fusion-service
+    container_name: event-fusion-service
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - DEBUG=false
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - VIDEO_SERVICE_URL=http://video-service:8001
+      - EVENT_RECEIVER_URL=http://event-receiver:8002
+      - LOG_LEVEL=INFO
+    depends_on:
+      redis:
+        condition: service_healthy
+      video-service:
+        condition: service_healthy
+      event-receiver:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  video-service:
+    build: ./services/video-service
+    container_name: video-service
+    restart: unless-stopped
+    ports:
+      - "8001:8001"
+    environment:
+      - DEBUG=false
+      - STORAGE_PATH=/app/videos
+      - STATIC_URL_PREFIX=http://localhost:8001/static
+      - LOG_LEVEL=INFO
+    volumes:
+      - video_storage:/app/videos
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  event-receiver:
+    build: ./services/event-receiver
+    container_name: event-receiver
+    restart: unless-stopped
+    ports:
+      - "8002:8002"
+    environment:
+      - DEBUG=false
+      - LOG_LEVEL=INFO
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+volumes:
+  redis_data:
+    driver: local
+  postgres_data:
+    driver: local
+  video_storage:
+    driver: local
+
+networks:
+  default:
+    name: event-fusion-network

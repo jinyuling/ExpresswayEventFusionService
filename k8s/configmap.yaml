@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: event-fusion-config
+  namespace: event-fusion
+data:
+  # Redis配置
+  REDIS_HOST: "redis-service"
+  REDIS_PORT: "6379"
+  REDIS_DB: "0"
+  
+  # 服务配置
+  DEBUG: "false"
+  LOG_LEVEL: "INFO"
+  
+  # 事件融合配置
+  SILENCE_WINDOW: "60"
+  NEW_EVENT_THRESHOLD: "120"
+  
+  # 服务URL配置
+  VIDEO_SERVICE_URL: "http://video-service:8001"
+  EVENT_RECEIVER_URL: "http://event-receiver-service:8002"
+  
+  # 视频服务配置
+  STORAGE_PATH: "/app/videos"
+  STATIC_URL_PREFIX: "http://video-service:8001/static"
+  
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: event-fusion-secrets
+  namespace: event-fusion
+type: Opaque
+data:
+  # Base64编码的密码
+  REDIS_PASSWORD: ""  # 空密码
+  POSTGRES_PASSWORD: cG9zdGdyZXMxMjM=  # postgres123

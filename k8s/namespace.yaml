@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: event-fusion
+  labels:
+    name: event-fusion
+    environment: production

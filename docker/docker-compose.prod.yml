@@ -1,0 +1,152 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 1gb --maxmemory-policy allkeys-lru
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  postgres:
+    image: postgres:15-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: event_fusion
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres123}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1.0'
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  event-fusion-service:
+    build: ./services/event-fusion-service
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - DEBUG=false
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - VIDEO_SERVICE_URL=http://video-service:8001
+      - EVENT_RECEIVER_URL=http://event-receiver:8002
+      - LOG_LEVEL=INFO
+      - SILENCE_WINDOW=60
+      - NEW_EVENT_THRESHOLD=120
+    depends_on:
+      redis:
+        condition: service_healthy
+      video-service:
+        condition: service_healthy
+      event-receiver:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1.0'
+      replicas: 2
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  video-service:
+    build: ./services/video-service
+    restart: always
+    ports:
+      - "8001:8001"
+    environment:
+      - DEBUG=false
+      - STORAGE_PATH=/app/videos
+      - STATIC_URL_PREFIX=http://localhost:8001/static
+      - LOG_LEVEL=INFO
+    volumes:
+      - video_storage:/app/videos
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '2.0'
+      replicas: 1
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  event-receiver:
+    build: ./services/event-receiver
+    restart: always
+    ports:
+      - "8002:8002"
+    environment:
+      - DEBUG=false
+      - LOG_LEVEL=INFO
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+      replicas: 1
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  nginx:
+    image: nginx:alpine
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+    depends_on:
+      - event-fusion-service
+      - video-service
+      - event-receiver
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.25'
+
+volumes:
+  redis_data:
+    driver: local
+  postgres_data:
+    driver: local
+  video_storage:
+    driver: local
+
+networks:
+  default:
+    name: event-fusion-prod-network
